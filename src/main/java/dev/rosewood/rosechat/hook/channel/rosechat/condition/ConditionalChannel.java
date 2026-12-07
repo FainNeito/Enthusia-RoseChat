@@ -33,6 +33,10 @@ public abstract class ConditionalChannel extends Channel {
         }
     }
 
+    protected final boolean hasAudienceConditions() {
+        return this.joinCondition != null || this.receiveCondition != null;
+    }
+
     public boolean getJoinCondition(RosePlayer player, StringPlaceholders placeholders) {
         return this.joinCondition == null || this.joinCondition.parseToBoolean(player, null, placeholders);
     }

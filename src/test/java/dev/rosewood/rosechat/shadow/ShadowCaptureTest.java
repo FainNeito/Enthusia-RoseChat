@@ -1,0 +1,173 @@
+package dev.rosewood.rosechat.shadow;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ShadowCaptureTest {
+    @TempDir Path root;
+    static final byte[] ALIAS = key(1);
+    static final byte[] SEND = key(2);
+    static final byte[] RECEIPT = key(3);
+    private static final UUID PLAYER = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+
+    private static byte[] key(int value) {
+        byte[] key = new byte[32];
+        Arrays.fill(key, (byte) value);
+        return key;
+    }
+
+    @Test
+    void disabledByDefaultAndNoticeRequired() throws Exception {
+        Path dir = root.resolve("spool");
+        assertNull(ShadowCapture.open(dir, Map.of()));
+        assertFalse(Files.exists(dir));
+        assertThrows(IllegalArgumentException.class, () -> ShadowCapture.open(dir,
+                Map.of("ROSECHAT_SHADOW_ENABLED", "true")));
+        assertFalse(Files.exists(dir));
+        assertThrows(IllegalArgumentException.class, () -> new ShadowTransport(
+                URI.create("http://example.invalid/v1/collect"), SEND, RECEIPT, false));
+    }
+
+    @Test
+    void onlyOrdinaryUnrestrictedChannelIsEligible() {
+        var channel = new dev.rosewood.rosechat.hook.channel.rosechat.RoseChatChannel(null);
+        var cfg = new org.bukkit.configuration.MemoryConfiguration();
+        cfg.set("visible-anywhere", true);
+        channel.onLoad("global", cfg);
+        assertTrue(channel.isShadowPublicChannel());
+        cfg.set("radius", 200);
+        channel.onLoad("global", cfg);
+        assertFalse(channel.isShadowPublicChannel());
+        cfg.set("radius", null);
+        cfg.set("worlds", java.util.List.of("private-world"));
+        channel.onLoad("global", cfg);
+        assertFalse(channel.isShadowPublicChannel());
+        cfg.set("worlds", null);
+        cfg.set("joinable", false);
+        channel.onLoad("global", cfg);
+        assertFalse(channel.isShadowPublicChannel());
+        cfg.set("joinable", true);
+        cfg.set("visible-anywhere", false);
+        channel.onLoad("global", cfg);
+        assertFalse(channel.isShadowPublicChannel());
+    }
+
+    @Test
+    void durableSpoolCapacityExpiryAndBinding() throws Exception {
+        Path dir = root.resolve("spool");
+        long now = System.currentTimeMillis();
+        UUID id = UUID.randomUUID();
+        byte[] row = "{}".getBytes(StandardCharsets.UTF_8);
+        try (var spool = new ShadowSpool(dir, "binding", 1, 1000)) {
+            assertTrue(spool.append(now, id, row));
+            assertTrue(spool.append(now, id, row));
+            assertFalse(spool.append(now, UUID.randomUUID(), row));
+            assertThrows(IOException.class, () -> spool.append(now, id, new byte[]{1}));
+        }
+        assertThrows(IOException.class, () -> new ShadowSpool(dir, "wrong", 1, 1000));
+        try (var spool = new ShadowSpool(dir, "binding", 1, 1000)) {
+            assertEquals(1, spool.batch(32).size());
+            assertArrayEquals("[{}]".getBytes(StandardCharsets.UTF_8), spool.body(spool.batch(32)));
+            assertEquals(0, spool.expire(now + 1000));
+            assertEquals(1, spool.expire(now + 1001));
+            assertTrue(spool.batch(32).isEmpty());
+        }
+    }
+
+    @Test
+    void failedAndForgedReceiptRetainExactBatchAcrossRestart() throws Exception {
+        AtomicReference<byte[]> body = new AtomicReference<>();
+        AtomicBoolean available = new AtomicBoolean(false);
+        AtomicBoolean honest = new AtomicBoolean(false);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/collect", exchange -> {
+            try (exchange) {
+                byte[] raw = exchange.getRequestBody().readAllBytes();
+                body.set(raw);
+                assertEquals(ShadowTransport.sign(SEND, "shadow-batch-v1", raw),
+                        exchange.getRequestHeaders().getFirst("X-Shadow-MAC"));
+                if (!available.get()) {
+                    exchange.sendResponseHeaders(503, -1);
+                    return;
+                }
+                String receipt = ShadowTransport.sign(RECEIPT, "shadow-committed-v1",
+                        ShadowTransport.sha(raw).getBytes(StandardCharsets.US_ASCII));
+                exchange.getResponseHeaders().set("X-Shadow-Receipt", honest.get() ? receipt : "bad");
+                exchange.sendResponseHeaders(204, -1);
+            }
+        });
+        server.start();
+        try {
+            URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/collect");
+            Path spool = root.resolve("spool");
+            byte[] original;
+            try (var capture = capture(spool, uri)) {
+                assertTrue(capture.acceptsChannel("global"));
+                assertFalse(capture.acceptsChannel("staff"));
+                capture.offer(PLAYER, "ExamplePlayer", "ExamplePlayer says hello");
+                capture.offer(PLAYER, "ExamplePlayer", "my password is fictional");
+                capture.cycle();
+                assertEquals(1, capture.metrics().persisted());
+                assertEquals(1, capture.metrics().dropped());
+                assertEquals(0, capture.metrics().delivered());
+                original = body.get().clone();
+                String text = new String(original, StandardCharsets.UTF_8);
+                assertFalse(text.contains(PLAYER.toString()));
+                assertFalse(text.contains("ExamplePlayer"));
+                assertFalse(text.contains("password"));
+            }
+            available.set(true);
+            try (var capture = capture(spool, uri)) {
+                capture.cycle();
+                assertArrayEquals(original, body.get());
+                assertEquals(0, capture.metrics().delivered());
+            }
+            honest.set(true);
+            try (var capture = capture(spool, uri)) {
+                capture.cycle();
+                assertArrayEquals(original, body.get());
+                assertEquals(1, capture.metrics().delivered());
+            }
+            try (var capture = capture(spool, uri)) {
+                capture.cycle();
+                assertEquals(0, capture.metrics().delivered());
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void memoryBoundAndCleanShutdownSpoolsWithoutNetwork() throws Exception {
+        URI uri = URI.create("http://127.0.0.1:1/v1/collect");
+        Path spool = root.resolve("spool");
+        try (var capture = capture(spool, uri)) {
+            for (int i = 0; i < 300; i++) {
+                capture.offer(PLAYER, "ExamplePlayer", "synthetic message " + i);
+            }
+            assertEquals(256, capture.metrics().pendingMemory());
+            assertEquals(44, capture.metrics().dropped());
+        }
+        try (var paths = Files.list(spool)) {
+            assertEquals(256, paths.filter(path -> path.toString().endsWith(".json")).count());
+        }
+    }
+
+    static ShadowCapture capture(Path path, URI uri) throws IOException {
+        return new ShadowCapture(path, "fixture", "global", ALIAS, uri, SEND, RECEIPT, true, false);
+    }
+}

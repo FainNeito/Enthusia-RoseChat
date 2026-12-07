@@ -51,6 +51,11 @@ import dev.rosewood.rosechat.manager.PlayerDataManager;
 import dev.rosewood.rosechat.message.tokenizer.filter.HeldItemTokenizer;
 import dev.rosewood.rosechat.moderation.ai.AiModerationManager;
 import dev.rosewood.rosechat.staff.RoseChatStaffServiceImpl;
+import dev.rosewood.rosechat.shadow.ShadowCapture;
+import dev.rosewood.rosechat.chat.channel.Channel;
+import dev.rosewood.rosechat.chat.channel.ChannelMessageOptions;
+import dev.rosewood.rosechat.hook.channel.rosechat.RoseChatChannel;
+import dev.rosewood.rosechat.api.staff.ChannelClassification;
 import dev.rosewood.rosegarden.RosePlugin;
 import dev.rosewood.rosegarden.config.SettingHolder;
 import dev.rosewood.rosegarden.hook.PlaceholderAPIHook;
@@ -83,6 +88,7 @@ public class RoseChat extends RosePlugin {
     private ChatLogTask chatLogTask;
     private RoseChatStaffServiceImpl staffService;
     private AiModerationManager aiModerationManager;
+    private volatile ShadowCapture shadowCapture;
     private final LegacyDiscordChatSuppression legacyDiscordChatSuppression =
             new LegacyDiscordChatSuppression();
     private final OutboundChatBridgeCoordinator outboundChatBridgeCoordinator = new OutboundChatBridgeCoordinator();
@@ -135,6 +141,13 @@ public class RoseChat extends RosePlugin {
 
         this.aiModerationManager = new AiModerationManager(this);
         pluginManager.registerEvents(this.aiModerationManager, this);
+
+        try {
+            this.shadowCapture = ShadowCapture.open(this.getDataFolder().toPath().resolve("shadow-capture"),
+                    System.getenv(), metrics -> this.getLogger().info("Public chat shadow: " + metrics));
+        } catch (IOException | RuntimeException failure) {
+            this.getLogger().warning("Public chat shadow collection unavailable; normal chat unchanged.");
+        }
 
         new HeldItemTokenizer();
     }
@@ -198,6 +211,15 @@ public class RoseChat extends RosePlugin {
 
     @Override
     public void disable() {
+        ShadowCapture capture = this.shadowCapture;
+        this.shadowCapture = null;
+        if (capture != null) {
+            try {
+                capture.close();
+            } catch (IOException | RuntimeException failure) {
+                this.getLogger().warning("Shadow collection shutdown incomplete; do not remove its spool lock.");
+            }
+        }
         this.legacyDiscordChatSuppression.close();
         this.outboundChatRenderBridgeCoordinator.close();
         this.outboundChatBridgeCoordinator.close();
@@ -218,6 +240,34 @@ public class RoseChat extends RosePlugin {
 
         if (this.chatLogTask != null)
             this.chatLogTask.save();
+    }
+
+    /** Called only from ChatListener's player-origin path, before AI decisions. */
+    public void observePlayerChat(Channel channel, ChannelMessageOptions options) {
+        ShadowCapture capture = this.shadowCapture;
+        var staff = this.staffService;
+        if (capture == null || staff == null || channel == null || options == null) {
+            return;
+        }
+        try {
+            if (!(channel instanceof RoseChatChannel roseChannel) || !roseChannel.isShadowPublicChannel()
+                    || !capture.acceptsChannel(channel.getId()) || staff.getBridgeOwner().isEmpty()
+                    || !channel.getId().equals(staff.getGlobalChannel())
+                    || staff.classifyChannel(channel.getId()) != ChannelClassification.PUBLIC
+                    || options.sender() == null || !options.sender().isPlayer()
+                    || options.wrapper() != null || options.messageId() != null
+                    || options.bypassStaffBridge() || options.bypassMessageRules() || options.isJson()) {
+                return;
+            }
+            capture.offer(options.sender().getUUID(), options.sender().getRealName(), options.message());
+        } catch (RuntimeException failure) {
+            // A collection failure must not affect ordinary chat.
+        }
+    }
+
+    public ShadowCapture.Metrics getShadowCaptureMetrics() {
+        ShadowCapture capture = this.shadowCapture;
+        return capture == null ? null : capture.metrics();
     }
 
     @Override

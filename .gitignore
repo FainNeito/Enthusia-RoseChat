@@ -29,3 +29,11 @@ target/
 *.iml
 /bin/
 /libs/
+
+# Local shadow collector storage and Python bytecode
+__pycache__/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+shadow-capture/
+.env
