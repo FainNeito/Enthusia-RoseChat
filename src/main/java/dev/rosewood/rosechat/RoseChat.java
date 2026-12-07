@@ -54,6 +54,7 @@ import dev.rosewood.rosechat.staff.RoseChatStaffServiceImpl;
 import dev.rosewood.rosechat.shadow.ShadowCapture;
 import dev.rosewood.rosechat.chat.channel.Channel;
 import dev.rosewood.rosechat.chat.channel.ChannelMessageOptions;
+import dev.rosewood.rosechat.message.RoseMessage;
 import dev.rosewood.rosechat.hook.channel.rosechat.RoseChatChannel;
 import dev.rosewood.rosechat.api.staff.ChannelClassification;
 import dev.rosewood.rosegarden.RosePlugin;
@@ -242,11 +243,11 @@ public class RoseChat extends RosePlugin {
             this.chatLogTask.save();
     }
 
-    /** Called only from ChatListener's player-origin path, before AI decisions. */
-    public void observePlayerChat(Channel channel, ChannelMessageOptions options) {
+    /** Called after normal rules and Staff dispatch authorize player-origin public chat. */
+    public void observePlayerChat(Channel channel, ChannelMessageOptions options, RoseMessage message) {
         ShadowCapture capture = this.shadowCapture;
         var staff = this.staffService;
-        if (capture == null || staff == null || channel == null || options == null) {
+        if (capture == null || staff == null || channel == null || options == null || message == null) {
             return;
         }
         try {
@@ -254,13 +255,28 @@ public class RoseChat extends RosePlugin {
                     || !capture.acceptsChannel(channel.getId()) || staff.getBridgeOwner().isEmpty()
                     || !channel.getId().equals(staff.getGlobalChannel())
                     || staff.classifyChannel(channel.getId()) != ChannelClassification.PUBLIC
-                    || options.sender() == null || !options.sender().isPlayer()
+                    || !options.playerChatOrigin() || options.sender() == null || !options.sender().isPlayer()
                     || options.wrapper() != null || options.messageId() != null
                     || options.bypassStaffBridge() || options.bypassMessageRules() || options.isJson()) {
                 return;
             }
-            capture.offer(options.sender().getUUID(), options.sender().getRealName(), options.message());
-        } catch (RuntimeException failure) {
+            // The Staff visibility service is optional for normal chat, but mandatory for collection.
+            // Resolve via its public Bukkit service registration to avoid a hard dependency cycle.
+            var services = Bukkit.getServicesManager();
+            var visibilityType = services.getKnownServices().stream()
+                    .filter(type -> type.getName().equals("net.enthusia.staff.paper.api.StaffVisibilityService"))
+                    .findFirst().orElse(null);
+            if (visibilityType == null) {
+                return;
+            }
+            var registration = services.getRegistration(visibilityType);
+            if (registration == null || !registration.getPlugin().getName().equals("EnthusiaStaff")
+                    || !Boolean.FALSE.equals(visibilityType.getMethod("isVanished", java.util.UUID.class)
+                            .invoke(registration.getProvider(), options.sender().getUUID()))) {
+                return;
+            }
+            capture.offer(options.sender().getUUID(), options.sender().getRealName(), message.getPlayerInput());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             // A collection failure must not affect ordinary chat.
         }
     }

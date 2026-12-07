@@ -706,6 +706,10 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
                         .allowChannelDispatch(message, this.getId(), direction))
             return;
 
+        if (direction == MessageDirection.PLAYER_TO_SERVER && options.playerChatOrigin()) {
+            RoseChat.getInstance().observePlayerChat(this, options, message);
+        }
+
         // Use the format provided in the options if found, or use the "chat" format in the channel settings.
         String format = options.format() != null ? options.format() : this.getSettings().getFormats().get("chat");
 

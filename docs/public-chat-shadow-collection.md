@@ -8,10 +8,12 @@ It has no effect on the outcome of chat or staff punishment.
 
 Enable only on an authorized server after appropriate public player
 notice and source-use/privacy review. Configure one explicitly public
-global channel. The ChatListener hook runs after player permission,
-blank-message, mute and channel-selection checks, before AI enforcement
-or remaining message rules. It observes **attempts**, not proof a
-message was actually published. No command listener, console broadcast,
+global channel. The ChatListener marks player-origin messages. The collector observes only
+messages after normal AI, mute, filter and Staff dispatch authorization, using
+the filtered input. Staff-only redirects and blocked attempts are excluded.
+The public EnthusiaStaff visibility service must be present and confirm the
+sender is not vanished; unavailable visibility fails closed for collection.
+This is authorization to dispatch, not proof any client received the message. No command listener, console broadcast,
 private message, guild/party channel, proxy echo, Discord ingress, or
 general outbound bridge subscription. Require ordinary RoseChatChannel,
 visible anywhere, joinable, no radius/world/conditional audience,
@@ -86,7 +88,7 @@ and exponential retry backoff (2 to 60 seconds). The exact request body
 is authenticated by hex HMAC-SHA256 with domain shadow-batch-v1 plus
 LF. Each event has a stable UUID across spool retries, pseudonymous
 speaker, scope, channel, capture epoch milliseconds, text and source
-minecraft_public_attempt. Same-millisecond order is not guaranteed;
+minecraft_public_attempt (legacy wire identifier; current hook collects only dispatch-authorized public messages). Same-millisecond order is not guaranteed;
 there is no canonical moderation event linkage yet. Receiver verifies
 source binding, signature, schema, timestamps, IDs and size, then
 atomically stores all records in SQLite with FULL synchronization.

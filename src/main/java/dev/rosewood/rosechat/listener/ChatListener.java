@@ -100,6 +100,7 @@ public class ChatListener implements Listener {
                 ChannelMessageOptions options = new ChannelMessageOptions.Builder()
                         .sender(player)
                         .message(message.substring(command.length()).trim())
+                        .playerChatOrigin(true)
                         .format(format)
                         .sendToDiscord(true)
                         .build();
@@ -132,6 +133,7 @@ public class ChatListener implements Listener {
         ChannelMessageOptions options = new ChannelMessageOptions.Builder()
                 .sender(player)
                 .message(message)
+                .playerChatOrigin(true)
                 .build();
         this.send(channel, options);
         if (Settings.UPDATE_DISPLAY_NAMES.get())
@@ -140,7 +142,6 @@ public class ChatListener implements Listener {
 
     private void send(Channel channel, ChannelMessageOptions options) {
         RoseChat plugin = RoseChat.getInstance();
-        plugin.observePlayerChat(channel, options);
         if (plugin.getAiModerationManager() == null) {
             channel.send(options);
             return;
