@@ -54,7 +54,7 @@ requires an explicitly provisioned database. Put an operator-approved
 private HTTPS route or authenticated TLS gateway in front of it; do not
 open the raw receiver port to the internet. A Cloudflare Access service
 token integration, tunnel provisioning, production TLS configuration and
-Windows unattended startup are not implemented by this PR.
+Windows startup task registration are not performed by this PR; see the task generator below.
 
 ## Persistent queue and desktop restart
 
@@ -110,7 +110,7 @@ Provision once, then start (example paths are placeholders):
 
 On Windows use a private directory path and an operator-managed scheduled
 task or service at startup with the same working directory, database and
-protected environment. That service has not been installed. The server
+protected environment. That service has not been installed; a task XML generator is documented below. The server
 spool works independently while it is unavailable. Receiver retention
 removes records older than seven days while running, including periodic
 idle cleanup, and bounds stored rows to 100,000. SQLite pages/WAL/backups
@@ -147,3 +147,60 @@ assertions; Paper API is now a test compile dependency only.
 Hosted CI runs both Python test commands after Java build. No test
 fixtures are shipped in the plugin JAR. Real server/tunnel/desktop
 startup, load testing and privacy/source verification remain outstanding.
+
+## Windows desktop startup
+
+For unattended launches, the receiver accepts a private JSON config file via
+`--config` instead of relying on inherited environment variables. The public
+`tools/shadow-intake/receiver.example.json` is intentionally disabled and
+contains no real keys. Copy it to a private directory **outside the repository**;
+only set notice_confirmed=true after the source/notice requirements are met.
+The server still needs its own privately supplied environment settings.
+Protect the private directory using restrictive Windows ACLs; never put secrets
+in task arguments, task XML, a public config, or a shared repository.
+
+The existing database is required for ordinary startup. With private config
+and database paths, explicitly provision once, then validate the binding:
+
+    python tools/shadow-intake/receiver.py --config "<private config>" --db "<private database>" --provision
+    python tools/shadow-intake/receiver.py --config "<private config>" --db "<private database>" --check
+
+Use an installed Python executable and a stable private checkout/install path.
+Obtain your Windows user SID locally using `whoami /user`. Generate a task XML
+file in the private directory (absolute paths required):
+
+    python tools/shadow-intake/desktop_startup.py --sid "<your SID>" --config "<absolute private config>" --db "<absolute private database>" --output "<absolute private task XML>" --logon-only
+
+The default (omit --logon-only) generates boot and logon triggers with a
+least-privilege S4U principal, no stored password, restart-on-failure and
+single-instance operation. It may require administrator-approved registration
+and local batch-logon rights. The --logon-only variant uses an interactive
+user token and does not run before the user signs in. The generator checks
+existing config/database binding and never overwrites an existing output.
+It creates no scheduled task. After operator review, register the generated
+XML as a new task from an appropriate Windows PowerShell session:
+
+    Register-ScheduledTask -TaskName RoseChatShadowIntake -Xml ([IO.File]::ReadAllText('<absolute private task XML>'))
+    Start-ScheduledTask -TaskName RoseChatShadowIntake
+
+Do not replace an existing task without reviewing its ownership and settings.
+Verify that it starts under the intended account, uses only loopback, and
+keeps the same database across restart. Do not treat an XML schema check as
+proof of unattended boot behavior. A private TLS gateway (e.g. an authorized
+Tailscale HTTPS route if both hosts are permitted) is separately required.
+Never expose the bare receiver directly to the internet. This tooling does
+not alter VPN, firewall, gateway or production settings.
+
+Validation: private config strict fields/notice/key tests, existing database
+preflight, duplicate provision/output protection, least-privilege task XML and
+quoted paths. Ten Python tests pass, including the original six intake tests.
+On a Windows development host, Task Scheduler's COM API parsed the boot XML
+(two triggers, S4U, restart count 999). Boot-trigger task registration was
+denied under the available account; no task remained. The login-only variant
+registered and started successfully using a randomly named disposable task.
+A separate stop/start smoke test authenticated the same fictional event on
+both launches, checked the signed commit receipts and identical single
+SQLite row, and removed the task; no test task remained. This does not test
+an actual OS reboot, pre-login startup, TLS ingress or production chat.
+The operator must provision the authorized live configuration, verify the
+private network route and install the real task; nothing is enabled by this PR.

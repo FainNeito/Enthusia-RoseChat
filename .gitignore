@@ -37,3 +37,6 @@ __pycache__/
 *.sqlite-shm
 shadow-capture/
 .env
+shadow-private/
+*.shadow-private.json
+*.shadow-task.xml

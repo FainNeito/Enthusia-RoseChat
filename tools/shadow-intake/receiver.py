@@ -71,7 +71,8 @@ def validate_row(r, scope, channel, now):
 
 class Intake:
     def __init__(self, path, scope, channel, send_key, receipt_key):
-        if not ID.fullmatch(scope) or not ID.fullmatch(channel):
+        if (not isinstance(scope, str) or not isinstance(channel, str)
+                or not ID.fullmatch(scope) or not ID.fullmatch(channel)):
             raise ValueError("invalid source binding")
         if len(send_key) != 32 or len(receipt_key) != 32 or send_key == receipt_key:
             raise ValueError("distinct 32-byte keys required")
@@ -209,27 +210,67 @@ class IntakeServer(HTTPServer):
                 print("Shadow intake retention maintenance failed.", flush=True)
 
 
+
+CONFIG_FIELDS = {"notice_confirmed", "scope", "channel", "send_key", "receipt_key"}
+
+
+def load_config(path):
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 4096:
+        raise ValueError("invalid private config")
+    config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=strict_object)
+    if not isinstance(config, dict) or set(config) != CONFIG_FIELDS:
+        raise ValueError("invalid private config fields")
+    return config
+
+
+def intake_from_config(db, config):
+    if config.get("notice_confirmed") is not True:
+        raise ValueError("public chat notice not confirmed")
+    for field in ("send_key", "receipt_key"):
+        value = config.get(field)
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+            raise ValueError("invalid private key")
+    return Intake(db, config["scope"], config["channel"],
+                  bytes.fromhex(config["send_key"]), bytes.fromhex(config["receipt_key"]))
+
+
+def environment_config(env):
+    return {
+        "notice_confirmed": env.get("ROSECHAT_SHADOW_NOTICE_CONFIRMED") == "true",
+        "scope": env["ROSECHAT_SHADOW_SCOPE"],
+        "channel": env["ROSECHAT_SHADOW_CHANNEL"],
+        "send_key": env["ROSECHAT_SHADOW_SEND_KEY"],
+        "receipt_key": env["ROSECHAT_SHADOW_RECEIPT_KEY"],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--provision", action="store_true")
+    parser.add_argument("--config", type=Path,
+                        help="Private local config file, outside the repository; no secrets in CLI")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--provision", action="store_true")
+    modes.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    env = os.environ
-    if env.get("ROSECHAT_SHADOW_NOTICE_CONFIRMED") != "true":
-        raise SystemExit("Confirm public chat notice and eligible source first.")
     try:
-        intake = Intake(args.db, env["ROSECHAT_SHADOW_SCOPE"], env["ROSECHAT_SHADOW_CHANNEL"],
-                        bytes.fromhex(env["ROSECHAT_SHADOW_SEND_KEY"]),
-                        bytes.fromhex(env["ROSECHAT_SHADOW_RECEIPT_KEY"]))
+        if not 1 <= args.port <= 65535:
+            raise ValueError("invalid port")
+        config = load_config(args.config) if args.config else environment_config(os.environ)
+        intake = intake_from_config(args.db, config)
         if args.provision:
             intake.provision()
             return
         with closing(intake.connect()):
             pass
+        if args.check:
+            print("Shadow intake configuration and existing database verified.")
+            return
         with IntakeServer(("127.0.0.1", args.port), intake) as server:
+            print("Shadow intake loopback listener ready.", flush=True)
             server.serve_forever()
-    except (KeyError, ValueError, sqlite3.Error, OSError):
+    except (KeyError, TypeError, ValueError, RecursionError, sqlite3.Error, OSError):
         raise SystemExit("Shadow intake unavailable; check private configuration and database.") from None
 
 
