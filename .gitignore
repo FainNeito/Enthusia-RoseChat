@@ -40,3 +40,4 @@ shadow-capture/
 shadow-private/
 *.shadow-private.json
 *.shadow-task.xml
+shadow-private.json

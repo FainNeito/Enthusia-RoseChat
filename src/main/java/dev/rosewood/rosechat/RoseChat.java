@@ -143,8 +143,8 @@ public class RoseChat extends RosePlugin {
         pluginManager.registerEvents(this.aiModerationManager, this);
 
         try {
-            this.shadowCapture = ShadowCapture.open(this.getDataFolder().toPath().resolve("shadow-capture"),
-                    System.getenv(), metrics -> this.getLogger().info("Public chat shadow: " + metrics));
+            this.shadowCapture = ShadowCapture.openPrivateFile(this.getDataFolder().toPath(),
+                    metrics -> this.getLogger().info("Public chat shadow: " + metrics));
         } catch (IOException | RuntimeException failure) {
             this.getLogger().warning("Public chat shadow collection unavailable; normal chat unchanged.");
         }

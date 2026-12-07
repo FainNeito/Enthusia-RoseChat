@@ -43,6 +43,46 @@ class ShadowCaptureTest {
     }
 
     @Test
+    void privateFileMissingDisabledOrMalformedNeverStarts() throws Exception {
+        Path config = root.resolve("shadow-private.json");
+        assertNull(ShadowCapture.openPrivateFile(root, metrics -> { }));
+        Files.writeString(config, "{\"enabled\":false}");
+        assertNull(ShadowCapture.openPrivateFile(root, metrics -> { }));
+        for (String malformed : java.util.List.of(
+                "{\"enabled\":true,\"enabled\":false}",
+                "{\"enabled\":\"true\"}",
+                "{\"unknown\":true}",
+                "{\"enabled\":false} {}",
+                "{\"enabled\":false,}",
+                " ".repeat(4097))) {
+            Files.writeString(config, malformed);
+            assertThrows(IOException.class, () -> ShadowCapture.openPrivateFile(root, metrics -> { }));
+        }
+        Files.writeString(config, "{\"enabled\":true,\"notice_confirmed\":false}");
+        assertThrows(IllegalArgumentException.class, () -> ShadowCapture.openPrivateFile(root, metrics -> { }));
+        assertFalse(Files.exists(root.resolve("shadow-capture")));
+    }
+
+    @Test
+    void privateFileUsesExplicitSettingsAndDistinctKeys() throws Exception {
+        Path config = root.resolve("shadow-private.json");
+        String json = """
+                {"enabled":true,"notice_confirmed":true,"scope":"fixture","channel":"global",
+                 "endpoint":"https://example.invalid/v1/collect",
+                 "alias_key":"%s","send_key":"%s","receipt_key":"%s"}
+                """.formatted("01".repeat(32), "02".repeat(32), "03".repeat(32));
+        Files.writeString(config, json.replace("03".repeat(32), "02".repeat(32)));
+        assertThrows(IllegalArgumentException.class, () -> ShadowCapture.openPrivateFile(root, metrics -> { }));
+        assertFalse(Files.exists(root.resolve("shadow-capture")));
+        Files.writeString(config, json);
+        try (var capture = ShadowCapture.openPrivateFile(root, metrics -> { })) {
+            assertTrue(capture.acceptsChannel("global"));
+            assertFalse(capture.acceptsChannel("staff"));
+        }
+        assertTrue(Files.isDirectory(root.resolve("shadow-capture")));
+    }
+
+    @Test
     void onlyOrdinaryUnrestrictedChannelIsEligible() {
         var channel = new dev.rosewood.rosechat.hook.channel.rosechat.RoseChatChannel(null);
         var cfg = new org.bukkit.configuration.MemoryConfiguration();

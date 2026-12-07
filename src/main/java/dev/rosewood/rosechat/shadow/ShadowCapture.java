@@ -57,12 +57,19 @@ public final class ShadowCapture implements AutoCloseable {
     public record Metrics(long persisted, long delivered, long dropped, long expired, long failures,
                           int pendingMemory, int pendingDisk) { }
 
-    /** Only runtime environment values; no bundled private address or key. */
-    public static ShadowCapture open(Path folder, Map<String, String> env) throws IOException {
+    /** Production plugin path: local file only, no environment override. */
+    public static ShadowCapture openPrivateFile(Path dataFolder,
+                                                java.util.function.Consumer<Metrics> reporter) throws IOException {
+        return open(dataFolder.resolve("shadow-capture"),
+                ShadowFileConfig.read(dataFolder.resolve(ShadowFileConfig.NAME)), reporter);
+    }
+
+    /** Internal settings seam for tests; no bundled private address or key. */
+    static ShadowCapture open(Path folder, Map<String, String> env) throws IOException {
         return open(folder, env, metrics -> { });
     }
 
-    public static ShadowCapture open(Path folder, Map<String, String> env,
+    static ShadowCapture open(Path folder, Map<String, String> env,
                                      java.util.function.Consumer<Metrics> reporter) throws IOException {
         if (!"true".equals(env.get("ROSECHAT_SHADOW_ENABLED"))) {
             return null;
