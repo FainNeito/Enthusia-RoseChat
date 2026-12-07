@@ -263,4 +263,22 @@ connectivity/read access, not database write durability or live capture.
 A probe from the desktop is not evidence of Bloom egress. Verify separately
 from the authorized hosting environment; keep collection disabled until
 source notice, TLS/Access policy, load, and receiver startup are verified.
-Actual Cloudflare route and Bloom egress have not been tested.
+A dedicated protected HTTPS staging route has been tested using synthetic records; Bloom egress has not been tested.
+
+
+### HTTPS staging verification
+
+Both the Java sender and Python probe use the explicit product identifier
+RoseChatShadow/1.0 rather than a library-default User-Agent. In an isolated
+Cloudflare staging test, the default Python identifier was rejected by the
+edge (error 1010). The descriptive identifier worked without changing
+existing firewall or Access policy. Missing Access credentials returned
+403, an invalid application MAC returned 401, and unrecognized routes
+returned 404. With valid credentials, the signed probe wrote no records,
+a synthetic batch received an exact signed commit receipt, and replay
+after receiver stop/start preserved a single record. A separate compiled
+Java sender persisted two synthetic records while the receiver was offline
+and delivered exactly two after the tunnel/receiver restarted. No live
+player messages were involved. Temporary desktop processes were stopped.
+This does not establish managed-host egress, permanent service startup,
+production privacy/notice, or full server load acceptance.

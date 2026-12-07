@@ -55,6 +55,7 @@ final class ShadowTransport {
     HttpRequest request(byte[] body) {
         var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(4))
                 .header("Content-Type", "application/json")
+                .header("User-Agent", "RoseChatShadow/1.0")
                 .header("X-Shadow-MAC", sign(sendKey, "shadow-batch-v1", body))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
         if (!accessClientId.isEmpty()) {

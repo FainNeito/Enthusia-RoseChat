@@ -82,6 +82,7 @@ class PrivateSetupTests(unittest.TestCase):
                 from email.message import Message
                 self_headers = {k.lower(): v for k, v in request.header_items()}
                 assert request.full_url == "https://example.invalid/v1/probe"
+                assert self_headers["user-agent"] == "RoseChatShadow/1.0"
                 assert self_headers["cf-access-client-id"] == "fixture.access"
                 assert self_headers["cf-access-client-secret"] == "fixture-secret"
                 assert self_headers["x-shadow-mac"] == mac(bytes([2])*32, "shadow-probe-v1", request.data)

@@ -52,6 +52,7 @@ class ShadowCaptureTest {
         assertTrue(plain.headers().firstValue("CF-Access-Client-Secret").isEmpty());
         var secure = new ShadowTransport(tls, SEND, RECEIPT, false,
                 "synthetic.access", "fixture-secret").request(body);
+        assertEquals("RoseChatShadow/1.0", secure.headers().firstValue("User-Agent").orElseThrow());
         assertEquals("synthetic.access", secure.headers().firstValue("CF-Access-Client-Id").orElseThrow());
         assertEquals("fixture-secret", secure.headers().firstValue("CF-Access-Client-Secret").orElseThrow());
         assertEquals(ShadowTransport.sign(SEND, "shadow-batch-v1", body),

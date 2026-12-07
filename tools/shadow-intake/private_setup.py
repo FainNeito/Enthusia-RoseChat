@@ -61,7 +61,8 @@ def probe(config):
         raise ValueError("distinct keys required")
     raw = json.dumps(dict(scope=scope, channel=channel, nonce=secrets.token_hex(16),
                           time_ms=int(time.time()*1000)), separators=(",", ":")).encode()
-    headers = {"Content-Type": "application/json", "X-Shadow-MAC": mac(send, "shadow-probe-v1", raw)}
+    headers = {"Content-Type": "application/json", "User-Agent": "RoseChatShadow/1.0",
+               "X-Shadow-MAC": mac(send, "shadow-probe-v1", raw)}
     access = [config.get(k, "") for k in ("access_client_id", "access_client_secret")]
     if bool(access[0]) != bool(access[1]) or any(
             not isinstance(v, str) or (v and not re.fullmatch(r"[A-Za-z0-9._-]{1,256}", v))
