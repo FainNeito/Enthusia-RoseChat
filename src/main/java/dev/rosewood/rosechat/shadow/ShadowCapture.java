@@ -87,7 +87,9 @@ public final class ShadowCapture implements AutoCloseable {
                 || java.security.MessageDigest.isEqual(alias, receipt)) {
             throw new IllegalArgumentException("Distinct shadow keys required");
         }
-        var capture = new ShadowCapture(folder, scope, channel, alias, uri, send, receipt, false, false);
+        var capture = new ShadowCapture(folder, scope, channel, alias, uri, send, receipt, false, false,
+                env.getOrDefault("ROSECHAT_SHADOW_ACCESS_CLIENT_ID", ""),
+                env.getOrDefault("ROSECHAT_SHADOW_ACCESS_CLIENT_SECRET", ""));
         capture.reporter = java.util.Objects.requireNonNull(reporter);
         capture.worker.scheduleWithFixedDelay(capture::cycle, 0, 1, TimeUnit.SECONDS);
         return capture;
@@ -103,6 +105,12 @@ public final class ShadowCapture implements AutoCloseable {
 
     ShadowCapture(Path folder, String scope, String channel, byte[] alias, URI uri,
                   byte[] send, byte[] receipt, boolean fixture, boolean start) throws IOException {
+        this(folder, scope, channel, alias, uri, send, receipt, fixture, start, "", "");
+    }
+
+    ShadowCapture(Path folder, String scope, String channel, byte[] alias, URI uri,
+                  byte[] send, byte[] receipt, boolean fixture, boolean start,
+                  String accessClientId, String accessClientSecret) throws IOException {
         if (scope == null || !ID.matcher(scope).matches() || channel == null || !ID.matcher(channel).matches()
                 || alias.length != 32) {
             throw new IllegalArgumentException("Invalid shadow capture scope");
@@ -110,7 +118,7 @@ public final class ShadowCapture implements AutoCloseable {
         this.scope = scope;
         this.channel = channel;
         this.aliasKey = alias.clone();
-        this.transport = new ShadowTransport(uri, send, receipt, fixture);
+        this.transport = new ShadowTransport(uri, send, receipt, fixture, accessClientId, accessClientSecret);
         String identity = scope + "\n" + channel + "\n" + uri + "\n"
                 + ShadowTransport.sha(alias) + "\n" + ShadowTransport.sha(send) + "\n" + ShadowTransport.sha(receipt);
         this.spool = new ShadowSpool(folder, ShadowTransport.sha(identity.getBytes(StandardCharsets.UTF_8)),

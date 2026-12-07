@@ -56,8 +56,8 @@ Do not repurpose a populated spool or erase it to bypass a binding mismatch.
 The reference receiver runs only on literal 127.0.0.1 and requires an
 explicitly provisioned database. Put an operator-approved private HTTPS
 route or authenticated TLS gateway in front of it. Do not expose the raw
-receiver port. Cloudflare Access service-token integration, tunnel
-provisioning and production TLS configuration are not implemented.
+receiver port. Optional Cloudflare Access service-token headers are supported (see below).
+Tunnel provisioning and production TLS configuration are not performed.
 
 ## Persistent queue and desktop restart
 
@@ -220,3 +220,47 @@ Java tests cover missing/disabled/malformed private files, strict booleans,
 duplicate/unknown keys, oversized input, notice gating, distinct keys and
 explicit channel settings. Real Bloom configuration, source notice and
 network acceptance remain outstanding.
+
+## Cloudflare Access and private connection preflight
+
+For a managed host that cannot join a private VPN, use a dedicated
+Cloudflare Tunnel hostname backed by the desktop loopback receiver,
+with an Access self-hosted application and a Service Auth policy allowing
+only the dedicated service token. Protect the entire hostname, including
+/v1/collect and /v1/probe; do not use a Bypass rule. Keep the existing
+moderation read and staff routes unchanged. Configure cache bypass and
+avoid payload logging. No new Cloudflare resource is created by this PR.
+The optional private server fields access_client_id and access_client_secret
+must both be present or both blank; when configured they are sent only
+via HTTPS in CF-Access-Client-Id and CF-Access-Client-Secret. No redirects
+or proxies. Service token rotation does not change the spool binding;
+endpoint and collector key rotation still require explicit coordination.
+The application HMAC and durable signed receipt remain mandatory even
+behind Access. See https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/.
+
+Generate new disabled matching private configurations without displaying
+keys (use an absolute new private directory, and verify its ACLs):
+
+    python tools/shadow-intake/private_setup.py generate --directory "<new private directory>" --scope "<source>" --channel "<global channel>" --endpoint "https://<dedicated hostname>/v1/collect"
+
+The resulting shadow-private.json is for Bloom, and
+receiver.shadow-private.json is for the desktop. Only the Bloom file has
+the alias key. Both have notice_confirmed=false, and the server is disabled.
+Do not place either file in a shared repository or publicly accessible
+folder. File mode 0600 is requested on POSIX; Windows ACLs are an operator
+responsibility. Provision the receiver only after authorization and notice
+requirements. Set Access token credentials privately in the Bloom file.
+
+After the actual protected hostname is configured, the following command
+checks the TLS route, application keys and existing receiver database binding
+without creating a chat event or sending a player message:
+
+    python tools/shadow-intake/private_setup.py probe --config "<private server config>"
+
+The probe uses a fresh nonce, scope/channel, timestamp and separate
+HMAC domain. A signed 204 receipt binds the exact challenge. It checks
+connectivity/read access, not database write durability or live capture.
+A probe from the desktop is not evidence of Bloom egress. Verify separately
+from the authorized hosting environment; keep collection disabled until
+source notice, TLS/Access policy, load, and receiver startup are verified.
+Actual Cloudflare route and Bloom egress have not been tested.

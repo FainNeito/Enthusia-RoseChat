@@ -111,6 +111,23 @@ class Intake:
             db.close()
             raise
 
+    def probe(self, raw, signature, now=None):
+        if not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature):
+            raise PermissionError("invalid authentication")
+        if not hmac.compare_digest(mac(self.send_key, "shadow-probe-v1", raw), signature):
+            raise PermissionError("invalid authentication")
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=strict_object)
+        now = int(time.time() * 1000) if now is None else now
+        if (not isinstance(data, dict) or set(data) != {"scope", "channel", "nonce", "time_ms"}
+                or data["scope"] != self.scope or data["channel"] != self.channel
+                or not isinstance(data["nonce"], str) or not HEX.fullmatch(data["nonce"])
+                or type(data["time_ms"]) is not int or abs(data["time_ms"] - now) > 60_000):
+            raise ValueError("invalid probe")
+        with closing(self.connect()) as db:
+            db.execute("SELECT event_id FROM events LIMIT 1").fetchone()
+        return mac(self.receipt_key, "shadow-probe-ok-v1",
+                   hashlib.sha256(raw).hexdigest().encode("ascii"))
+
     def purge(self, now=None):
         now = int(time.time() * 1000) if now is None else now
         with closing(self.connect()) as db, db:
@@ -159,7 +176,7 @@ def handler(intake):
 
         def do_POST(self):
             try:
-                if self.path != "/v1/collect" or self.headers.get("Content-Type") != "application/json":
+                if self.path not in ("/v1/collect", "/v1/probe") or self.headers.get("Content-Type") != "application/json":
                     self.send_error(400)
                     return
                 lengths = self.headers.get_all("Content-Length") or []
@@ -171,14 +188,17 @@ def handler(intake):
                     self.send_error(400)
                     return
                 size = int(lengths[0])
-                if not 1 <= size <= MAX_BODY:
+                if not 1 <= size <= (1024 if self.path == "/v1/probe" else MAX_BODY):
                     self.send_error(413)
                     return
                 raw = self.rfile.read(size)
                 if len(raw) != size:
                     self.send_error(400)
                     return
-                receipt = intake.accept(raw, signatures[0])
+                if self.path == "/v1/probe":
+                    receipt = intake.probe(raw, signatures[0])
+                else:
+                    receipt = intake.accept(raw, signatures[0])
                 self.send_response(204)
                 self.send_header("X-Shadow-Receipt", receipt)
                 self.send_header("Cache-Control", "no-store")

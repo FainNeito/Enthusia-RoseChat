@@ -43,6 +43,42 @@ class ShadowCaptureTest {
     }
 
     @Test
+    void accessHeadersRequirePairedCredentialsAndHttps() {
+        URI tls = URI.create("https://example.invalid/v1/collect");
+        URI local = URI.create("http://127.0.0.1:8765/v1/collect");
+        byte[] body = "[]".getBytes(StandardCharsets.US_ASCII);
+        var plain = new ShadowTransport(tls, SEND, RECEIPT, false).request(body);
+        assertTrue(plain.headers().firstValue("CF-Access-Client-Id").isEmpty());
+        assertTrue(plain.headers().firstValue("CF-Access-Client-Secret").isEmpty());
+        var secure = new ShadowTransport(tls, SEND, RECEIPT, false,
+                "synthetic.access", "fixture-secret").request(body);
+        assertEquals("synthetic.access", secure.headers().firstValue("CF-Access-Client-Id").orElseThrow());
+        assertEquals("fixture-secret", secure.headers().firstValue("CF-Access-Client-Secret").orElseThrow());
+        assertEquals(ShadowTransport.sign(SEND, "shadow-batch-v1", body),
+                secure.headers().firstValue("X-Shadow-MAC").orElseThrow());
+        assertThrows(IllegalArgumentException.class, () -> new ShadowTransport(
+                tls, SEND, RECEIPT, false, "synthetic.access", ""));
+        assertThrows(IllegalArgumentException.class, () -> new ShadowTransport(
+                tls, SEND, RECEIPT, false, "synthetic.access", "bad\nheader"));
+        assertThrows(IllegalArgumentException.class, () -> new ShadowTransport(
+                local, SEND, RECEIPT, true, "synthetic.access", "fixture-secret"));
+    }
+
+    @Test
+    void accessTokenRotationKeepsExistingSpoolBinding() throws Exception {
+        Path spool = root.resolve("spool");
+        URI tls = URI.create("https://example.invalid/v1/collect");
+        try (var capture = new ShadowCapture(spool, "fixture", "global", ALIAS, tls,
+                SEND, RECEIPT, false, false, "synthetic.access", "old-fixture-secret")) {
+            capture.offer(PLAYER, "ExamplePlayer", "synthetic queued observation");
+        }
+        try (var capture = new ShadowCapture(spool, "fixture", "global", ALIAS, tls,
+                SEND, RECEIPT, false, false, "replacement.access", "new-fixture-secret")) {
+            assertEquals(1, capture.metrics().pendingDisk());
+        }
+    }
+
+    @Test
     void privateFileMissingDisabledOrMalformedNeverStarts() throws Exception {
         Path config = root.resolve("shadow-private.json");
         assertNull(ShadowCapture.openPrivateFile(root, metrics -> { }));

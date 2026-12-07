@@ -25,7 +25,9 @@ final class ShadowFileConfig {
             "endpoint", "ROSECHAT_SHADOW_ENDPOINT",
             "alias_key", "ROSECHAT_SHADOW_ALIAS_KEY",
             "send_key", "ROSECHAT_SHADOW_SEND_KEY",
-            "receipt_key", "ROSECHAT_SHADOW_RECEIPT_KEY");
+            "receipt_key", "ROSECHAT_SHADOW_RECEIPT_KEY",
+            "access_client_id", "ROSECHAT_SHADOW_ACCESS_CLIENT_ID",
+            "access_client_secret", "ROSECHAT_SHADOW_ACCESS_CLIENT_SECRET");
 
     private ShadowFileConfig() { }
 

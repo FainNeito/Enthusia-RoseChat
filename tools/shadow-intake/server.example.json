@@ -6,5 +6,7 @@
   "endpoint": "",
   "alias_key": "",
   "send_key": "",
-  "receipt_key": ""
+  "receipt_key": "",
+  "access_client_id": "",
+  "access_client_secret": ""
 }
