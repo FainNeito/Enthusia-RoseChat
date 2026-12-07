@@ -282,3 +282,39 @@ and delivered exactly two after the tunnel/receiver restarted. No live
 player messages were involved. Temporary desktop processes were stopped.
 This does not establish managed-host egress, permanent service startup,
 production privacy/notice, or full server load acceptance.
+
+## Private review export
+
+`tools/shadow-intake/review_export.py` bridges the local collector SQLite
+store to the existing offline moderation API review schema
+(Enthusia AI Moderation API #296). It opens an existing bound database
+read-only, validates event payload digests, scope, channel, source, retention
+and zero training approval, and exports only explicitly selected target IDs.
+Select up to 200 UUIDs in a private JSON array. It takes at most 11 prior
+messages from the preceding 120 seconds in one snapshot; same-timestamp
+ordering is not known, so ties are excluded. Each case uses local P1/P2
+aliases and ends with the selected target. The output format uses the legacy
+minecraft_public channel kind, but the collector observed *attempts*, not
+verified publication. Context may be incomplete because of drops, redaction,
+clock ordering, retention or delivery gaps. The output is unapproved and
+must not be treated as a labeled dataset or evidence of actual publication.
+
+    python tools/shadow-intake/review_export.py --db "<absolute private database>" --config "<absolute private receiver config>" --selection "<absolute private selected UUID array>" --output "<unused absolute private JSONL>"
+
+Inputs and outputs must be outside Git worktrees, no output overwrite.
+The tool reports an exact source SHA and explicitly false training,
+publication/context completeness and model inference status. It does not
+create a permission manifest or approve a source. Independently inspect
+and redact the private export, verify source rights, notice and privacy,
+and only then pass the exact bytes to the existing API intake validator
+with an independently issued, time-limited permission manifest. Never
+assume pseudonyms establish anonymity. Keep private exports on the same
+retention/access policy as the database, and do not put them in Git.
+
+Four new synthetic regression tests cover chronological context, ties,
+local aliases, bounds, no overwrite, corrupt digest, stale/missing/duplicate
+targets. All 17 Python tests pass. Exact existing API #296 validator at
+306261c695648aa0e8c6e0df28a504233f5c227c and its blinded worksheet function
+accepted a three-message synthetic fixture; no real player data, no labels,
+no training or model calls. Existing fixture source kind compatibility does
+not constitute permission to import live attempts.
