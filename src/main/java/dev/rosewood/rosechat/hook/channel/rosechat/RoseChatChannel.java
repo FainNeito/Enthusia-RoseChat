@@ -45,6 +45,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
     protected boolean keepFormatOverBungee;
     protected List<String> worlds;
     protected List<String> servers;
+    private boolean shadowUnconditionalAudience;
 
     public RoseChatChannel(ChannelProvider provider) {
         super(provider);
@@ -62,6 +63,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         this.keepFormatOverBungee = config.contains("keep-format") && config.getBoolean("keep-format");
         this.worlds = config.contains("worlds") ? config.getStringList("worlds") : new ArrayList<>();
         this.servers = config.contains("servers") ? config.getStringList("servers") : new ArrayList<>();
+        this.shadowUnconditionalAudience = !config.contains("join-conditions") && !config.contains("receive-conditions");
     }
 
      // Auto Join Functions
@@ -99,7 +101,14 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         return this.worlds.contains(from.getName());
     }
 
-     // Recipient Functions
+     /** Only the ordinary unrestricted server-wide channel is eligible for shadow observation. */
+    public final boolean isShadowPublicChannel() {
+        return this.getClass() == RoseChatChannel.class && this.visibleAnywhere && this.joinable
+                && this.radius == -1 && this.worlds.isEmpty() && this.shadowUnconditionalAudience
+                && !this.hasAudienceConditions();
+    }
+
+    // Recipient Functions
 
     /**
      * Retrieves a list of players who should receive messages when visible-anywhere is enabled.
@@ -694,6 +703,10 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
                 && !RoseChat.getInstance().getStaffService()
                         .allowChannelDispatch(message, this.getId(), direction))
             return;
+
+        if (direction == MessageDirection.PLAYER_TO_SERVER && options.playerChatOrigin()) {
+            RoseChat.getInstance().observePlayerChat(this, options, message);
+        }
 
         // Use the format provided in the options if found, or use the "chat" format in the channel settings.
         String format = options.format() != null ? options.format() : this.getSettings().getFormats().get("chat");

@@ -1,0 +1,12 @@
+{
+  "enabled": false,
+  "notice_confirmed": false,
+  "scope": "",
+  "channel": "",
+  "endpoint": "",
+  "alias_key": "",
+  "send_key": "",
+  "receipt_key": "",
+  "access_client_id": "",
+  "access_client_secret": ""
+}
