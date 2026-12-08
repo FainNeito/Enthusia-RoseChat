@@ -7,7 +7,16 @@ import java.util.UUID;
 public record ChannelMessageOptions(RosePlayer sender, String message, String format,
                                     boolean sendToDiscord, String discordId, UUID messageId,
                                     boolean isJson, RoseMessage wrapper, boolean bypassSlowmode,
-                                    boolean bypassStaffBridge, boolean bypassMessageRules) {
+                                    boolean bypassStaffBridge, boolean bypassMessageRules, boolean playerChatOrigin) {
+
+    // Preserve the public constructor used by existing integrations.
+    public ChannelMessageOptions(RosePlayer sender, String message, String format,
+                                 boolean sendToDiscord, String discordId, UUID messageId,
+                                 boolean isJson, RoseMessage wrapper, boolean bypassSlowmode,
+                                 boolean bypassStaffBridge, boolean bypassMessageRules) {
+        this(sender, message, format, sendToDiscord, discordId, messageId, isJson, wrapper,
+                bypassSlowmode, bypassStaffBridge, bypassMessageRules, false);
+    }
 
     public static class Builder {
 
@@ -22,6 +31,7 @@ public record ChannelMessageOptions(RosePlayer sender, String message, String fo
         private boolean bypassSlowmode;
         private boolean bypassStaffBridge;
         private boolean bypassMessageRules;
+        private boolean playerChatOrigin;
 
         public Builder sender(RosePlayer sender) {
             this.sender = sender;
@@ -78,10 +88,15 @@ public record ChannelMessageOptions(RosePlayer sender, String message, String fo
             return this;
         }
 
+        public Builder playerChatOrigin(boolean playerChatOrigin) {
+            this.playerChatOrigin = playerChatOrigin;
+            return this;
+        }
+
         public ChannelMessageOptions build() {
             return new ChannelMessageOptions(this.sender, this.message, this.format, this.sendToDiscord, this.discordId,
                     this.messageId, this.isJson, this.wrapper, this.bypassSlowmode, this.bypassStaffBridge,
-                    this.bypassMessageRules);
+                    this.bypassMessageRules, this.playerChatOrigin);
         }
 
     }

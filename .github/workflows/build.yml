@@ -37,6 +37,11 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon clean test shadowJar
 
+      - name: Test private shadow intake and restart replay
+        run: |
+          python3 -m unittest discover -s tools/shadow-intake -v
+          python3 tools/shadow-intake/cross_language.py
+
       - name: Verify test execution
         shell: python
         run: |
