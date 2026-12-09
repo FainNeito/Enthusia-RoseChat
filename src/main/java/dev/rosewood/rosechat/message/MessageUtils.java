@@ -608,6 +608,10 @@ public class MessageUtils {
     }
 
     public static boolean isPlayerVanished(Player player) {
+        for (MetadataValue value : player.getMetadata("enthusiastaff:hidden_presence"))
+            if (value.asBoolean())
+                return true;
+
         for (MetadataValue value : player.getMetadata("vanished"))
             if (value.asBoolean())
                 return true;
