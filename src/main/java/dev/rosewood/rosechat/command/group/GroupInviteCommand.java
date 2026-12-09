@@ -4,6 +4,7 @@ import dev.rosewood.rosechat.command.RoseChatCommand;
 import dev.rosewood.rosechat.command.argument.RoseChatArgumentHandlers;
 import dev.rosewood.rosechat.hook.channel.rosechat.GroupChannel;
 import dev.rosewood.rosechat.message.RosePlayer;
+import dev.rosewood.rosechat.message.MessageUtils;
 import dev.rosewood.rosegarden.RosePlugin;
 import dev.rosewood.rosegarden.command.framework.ArgumentsDefinition;
 import dev.rosewood.rosegarden.command.framework.CommandContext;
@@ -36,6 +37,11 @@ public class GroupInviteCommand extends RoseChatCommand {
     @RoseExecutable
     public void execute(CommandContext context, RosePlayer target) {
         RosePlayer player = new RosePlayer(context.getSender());
+        if (target.asPlayer() != null && (MessageUtils.isPlayerVanished(target.asPlayer())
+                || !player.asPlayer().canSee(target.asPlayer()))) {
+            player.sendLocaleMessage("argument-handler-player", StringPlaceholders.of("input", target.asPlayer().getName()));
+            return;
+        }
         GroupChannel group = player.getOwnedGroupChannel();
         if (group == null) {
             player.sendLocaleMessage("no-gc");

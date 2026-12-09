@@ -1,5 +1,7 @@
 package dev.rosewood.rosechat.hook.channel.worldguard;
 
+import dev.rosewood.rosechat.message.MessageUtils;
+
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldguard.WorldGuard;
@@ -199,21 +201,24 @@ public class WorldGuardChannel extends RoseChatChannel {
 
     @Override
     public int getMemberCount() {
-        int count = this.whitelist.isEmpty() ? Bukkit.getOnlinePlayers().size() : 0;
+        return this.countMembers(false);
+    }
 
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            RosePlayer rosePlayer = new RosePlayer(player);
+    @Override
+    protected int getPublicMemberCount() {
+        return this.countMembers(true);
+    }
 
-            if (!this.whitelist.isEmpty()) {
-                if (this.getReceiveCondition(rosePlayer, rosePlayer) && this.isInWhitelistedRegion(rosePlayer))
-                    count++;
-            } else {
-                if (this.getReceiveCondition(rosePlayer, rosePlayer) && this.isInBlacklistedRegion(rosePlayer))
-                    count--;
-            }
-        }
-
-        return count;
+    private int countMembers(boolean publiclyVisibleOnly) {
+        return (int) Bukkit.getOnlinePlayers().stream()
+                .filter(player -> !publiclyVisibleOnly || !MessageUtils.isPlayerVanished(player))
+                .filter(player -> {
+                    RosePlayer rosePlayer = new RosePlayer(player);
+                    boolean canReceive = this.getReceiveCondition(rosePlayer, rosePlayer);
+                    return this.whitelist.isEmpty()
+                            ? !canReceive || !this.isInBlacklistedRegion(rosePlayer)
+                            : canReceive && this.isInWhitelistedRegion(rosePlayer);
+                }).count();
     }
 
     @Override

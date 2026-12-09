@@ -6,6 +6,7 @@ import dev.rosewood.rosechat.command.argument.RoseChatArgumentHandlers;
 import dev.rosewood.rosechat.hook.channel.rosechat.GroupChannel;
 import dev.rosewood.rosechat.manager.GroupManager;
 import dev.rosewood.rosechat.message.RosePlayer;
+import dev.rosewood.rosechat.message.MessageUtils;
 import dev.rosewood.rosegarden.RosePlugin;
 import dev.rosewood.rosegarden.command.framework.ArgumentCondition;
 import dev.rosewood.rosegarden.command.framework.ArgumentsDefinition;
@@ -15,6 +16,7 @@ import dev.rosewood.rosegarden.command.framework.annotation.RoseExecutable;
 import dev.rosewood.rosegarden.utils.StringPlaceholders;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
 import java.util.UUID;
 
 public class GroupMembersCommand extends RoseChatCommand {
@@ -60,8 +62,10 @@ public class GroupMembersCommand extends RoseChatCommand {
             OfflinePlayer offlineMember = Bukkit.getOfflinePlayer(uuid);
 
             String name;
-            if (offlineMember.isOnline()) {
-                RosePlayer member = new RosePlayer(offlineMember.getPlayer());
+            Player onlineMember = offlineMember.getPlayer();
+            if (onlineMember != null && !MessageUtils.isPlayerVanished(onlineMember)
+                    && (player.asPlayer() == null || player.asPlayer().canSee(onlineMember))) {
+                RosePlayer member = new RosePlayer(onlineMember);
                 name = member.getName();
             } else
                 name = offlineMember.getName();

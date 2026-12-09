@@ -1,5 +1,7 @@
 package dev.rosewood.rosechat.chat.channel;
 
+import dev.rosewood.rosechat.message.MessageUtils;
+
 import dev.rosewood.rosechat.RoseChat;
 import dev.rosewood.rosechat.api.RoseChatAPI;
 import dev.rosewood.rosechat.chat.PlayerData;
@@ -176,11 +178,12 @@ public abstract class Channel {
         String trueValue = localeManager.getLocaleMessage("command-chat-info-true");
         String falseValue = localeManager.getLocaleMessage("command-chat-info-false");
         String nullValue = localeManager.getLocaleMessage("command-chat-info-none");
+        int publicMemberCount = this.getPublicMemberCount();
 
         return this.settings.toPlaceholders(nullValue)
                 .add("default", this.getSettings().isDefault() ? trueValue : falseValue)
-                .add("members", this.getMemberCount())
-                .add("players", this.getMemberCount())
+                .add("members", publicMemberCount)
+                .add("players", publicMemberCount)
                 .add("servers", this.getServers().isEmpty() ? nullValue : this.getServers().toString())
                 .add("id", this.getId())
                 .add("muted", this.isMuted)
@@ -267,6 +270,13 @@ public abstract class Channel {
      */
     public int getMemberCount() {
         return this.members.size();
+    }
+
+    protected int getPublicMemberCount() {
+        return (int) this.members.stream()
+                .map(Bukkit::getPlayer)
+                .filter(player -> player == null || !MessageUtils.isPlayerVanished(player))
+                .count();
     }
 
     /**
