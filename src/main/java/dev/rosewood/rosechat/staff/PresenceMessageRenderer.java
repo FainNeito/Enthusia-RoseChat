@@ -36,6 +36,10 @@ public final class PresenceMessageRenderer {
     }
 
     public static boolean render(RoseChat plugin, RosePlayer subject, RosePlayer viewer, PresenceType type) {
+        Player viewerPlayer = viewer.asPlayer();
+        if (viewerPlayer == null || PresencePreference.isHidden(viewerPlayer.getPersistentDataContainer()))
+            return false;
+
         Collection<CustomPlaceholder> messages = type == PresenceType.JOIN
                 ? plugin.getManager(JoinMessageManager.class).getJoinMessages()
                 : plugin.getManager(LeaveMessageManager.class).getLeaveMessages();
@@ -57,8 +61,7 @@ public final class PresenceMessageRenderer {
             return false;
 
         Player subjectPlayer = subject.asPlayer();
-        Player viewerPlayer = viewer.asPlayer();
-        if (subjectPlayer == null || viewerPlayer == null)
+        if (subjectPlayer == null)
             return false;
 
         PresenceMessageEvent event = new PresenceMessageEvent(

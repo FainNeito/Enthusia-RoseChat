@@ -150,6 +150,9 @@ command-togglemessage-description: "Toggles receiving messages"
 command-togglemessage-enabled: "&eYou have &aenabled &ereceiving messages."
 command-togglemessage-disabled: "&eYou have &cdisabled &ereceiving messages."
 command-togglemessage-cannot-message: '&cYou cannot message this player!'
+command-joinmsg-description: "Toggles join and quit messages"
+command-joinmsg-hidden: "&eJoin and quit messages are now &chidden&e."
+command-joinmsg-visible: "&eJoin and quit messages are now &avisible&e."
 
 # ToggleSound Command
 command-togglesound-description: "Toggles message and tag sounds"
