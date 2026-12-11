@@ -562,10 +562,28 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         if (preParseEvent.isCancelled())
             return;
 
+        // Offline Vault lookups can require a database round trip. Use the same
+        // parsing pool as player recipients while keeping console events on the server thread.
+        if (direction == MessageDirection.DISCORD_TO_MINECRAFT && message.getSender().isOffline()) {
+            RoseChat plugin = RoseChat.getInstance();
+            RoseChat.MESSAGE_THREAD_POOL.execute(() -> {
+                MessageContents components = message.parseMessageFromDiscord(console, format, discordId);
+                if (plugin.isEnabled()) {
+                    Bukkit.getScheduler().runTask(plugin,
+                            () -> this.finishConsoleMessage(message, console, direction, components));
+                }
+            });
+            return;
+        }
+
         MessageContents components = direction == MessageDirection.PLAYER_TO_SERVER ?
                 message.parse(console, format) :
                 message.parseMessageFromDiscord(console, format, discordId);
+        this.finishConsoleMessage(message, console, direction, components);
+    }
 
+    private void finishConsoleMessage(RoseMessage message, RosePlayer console, MessageDirection direction,
+                                      MessageContents components) {
         PostParseMessageEvent postParseEvent = new PostParseMessageEvent(message, console, direction, components);
         Bukkit.getPluginManager().callEvent(postParseEvent);
         if (postParseEvent.isCancelled())
