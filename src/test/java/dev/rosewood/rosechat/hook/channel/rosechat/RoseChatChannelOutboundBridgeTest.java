@@ -3,10 +3,33 @@ package dev.rosewood.rosechat.hook.channel.rosechat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.rosewood.rosechat.api.staff.ChannelClassification;
 import dev.rosewood.rosechat.message.MessageDirection;
 import org.junit.jupiter.api.Test;
 
 class RoseChatChannelOutboundBridgeTest {
+
+    @Test
+    void privateSignalRequiresNativePrivateChatAndAllPolicyChecks() {
+        for (MessageDirection direction : MessageDirection.values()) {
+            for (ChannelClassification classification : ChannelClassification.values()) {
+                for (int options = 0; options < 16; options++) {
+                    boolean eligible = RoseChatChannel.supportsPrivateAcceptSignal(
+                            direction, (options & 1) != 0, (options & 2) != 0,
+                            (options & 4) != 0, (options & 8) != 0, classification);
+                    if (direction == MessageDirection.PLAYER_TO_SERVER
+                            && classification == ChannelClassification.PRIVATE && options == 1) {
+                        assertTrue(eligible);
+                    } else {
+                        assertFalse(eligible);
+                    }
+                }
+            }
+        }
+        assertFalse(RoseChatChannel.supportsPrivateAcceptSignal(
+                MessageDirection.PLAYER_TO_SERVER, true, false, false, false, null));
+    }
+
 
     @Test
     void authoritativeSuppressionBlocksOnlyLegacyDiscordSendPath() {
