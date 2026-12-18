@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -285,7 +287,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
 
         // Send the message to the player asynchronously.
         RoseChat.MESSAGE_THREAD_POOL.execute(() -> {
-            Runnable acceptedPrivateChat = this.preparePrivateChat(pendingPrivateChat);
+            Consumer<String> acceptedPrivateChat = this.preparePrivateChat(pendingPrivateChat);
             MessageOutputs outputs;
 
             // If the message is a JSON message, parse it before sending.
@@ -334,7 +336,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
                 if (acceptedPrivateChat != null && pendingPrivateChat != null && beforePostParse != null
                         && pendingPrivateChat.message().text().equals(message.getPlayerInput())
                         && beforePostParse.equals(canonicalRender(postParseEvent.getContents()))) {
-                    this.notifyPrivateChatAccepted(acceptedPrivateChat);
+                    this.notifyPrivateChatAccepted(acceptedPrivateChat, postParseEvent.getContents());
                 }
 
                 DeletableMessage deletableMessage = message.createDeletableMessage(
@@ -814,6 +816,18 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         return () -> this.prepareAcceptedPrivateChat(message);
     }
 
+    /**
+     * Same private acceptance gate, additionally supplying the exact sender echo's visible text.
+     * No hover, click action, serialized JSON or non-sender render is passed to the provider.
+     */
+    protected Supplier<Consumer<String>> captureRenderedPrivateChatAdmission(AcceptedPrivateChat message) {
+        var previous = this.capturePrivateChatAdmission(message);
+        return previous == null ? null : () -> {
+            var prepared = previous.get();
+            return prepared == null ? null : ignored -> prepared.run();
+        };
+    }
+
     protected Runnable prepareAcceptedPrivateChat(AcceptedPrivateChat message) {
         return () -> this.onAcceptedPrivateChat(message);
     }
@@ -825,7 +839,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         }
     }
 
-    private record PendingPrivateChat(AcceptedPrivateChat message, java.util.function.Supplier<Runnable> preparation) {}
+    private record PendingPrivateChat(AcceptedPrivateChat message, Supplier<Consumer<String>> preparation) {}
 
     static boolean supportsPrivateAcceptSignal(MessageDirection direction, boolean playerOrigin,
                                                 boolean json, boolean staffBypass, boolean rulesBypass,
@@ -848,7 +862,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
             if (eventId == null || senderId == null || text == null || text.isBlank())
                 return null;
             var accepted = new AcceptedPrivateChat(eventId, senderId, text);
-            var preparation = this.capturePrivateChatAdmission(accepted);
+            var preparation = this.captureRenderedPrivateChatAdmission(accepted);
             return preparation == null ? null : new PendingPrivateChat(accepted, preparation);
         } catch (RuntimeException ignored) {
             return null;
@@ -863,7 +877,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         }
     }
 
-    private Runnable preparePrivateChat(PendingPrivateChat pending) {
+    private Consumer<String> preparePrivateChat(PendingPrivateChat pending) {
         if (pending == null) return null;
         try {
             var staff = RoseChat.getInstance().getStaffService();
@@ -874,11 +888,14 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         }
     }
 
-    private void notifyPrivateChatAccepted(Runnable action) {
+    private void notifyPrivateChatAccepted(Consumer<String> action, MessageContents visibleEcho) {
         try {
             var staff = RoseChat.getInstance().getStaffService();
-            if (staff != null && staff.classifyChannel(this.getId()) == ChannelClassification.PRIVATE)
-                action.run();
+            if (staff != null && staff.classifyChannel(this.getId()) == ChannelClassification.PRIVATE) {
+                String line = visibleEcho.build(ChatComposer.plain());
+                if (line != null && !line.isBlank())
+                    action.accept(line);
+            }
         } catch (RuntimeException ignored) {
             // A private integration cannot interrupt Minecraft chat or log its content.
         }
