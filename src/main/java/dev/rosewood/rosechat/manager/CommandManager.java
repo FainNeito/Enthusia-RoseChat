@@ -15,6 +15,7 @@ import dev.rosewood.rosechat.command.command.MuteCommand;
 import dev.rosewood.rosechat.command.command.NickColorCommand;
 import dev.rosewood.rosechat.command.command.NicknameCommand;
 import dev.rosewood.rosechat.command.command.PingCommand;
+import dev.rosewood.rosechat.command.command.PingsCommand;
 import dev.rosewood.rosechat.command.command.RealnameCommand;
 import dev.rosewood.rosechat.command.command.ReplyCommand;
 import dev.rosewood.rosechat.command.command.SocialSpyCommand;
@@ -62,6 +63,7 @@ public class CommandManager extends AbstractCommandManager {
                 ToggleSoundCommand::new,
                 UnmuteCommand::new,
                 PingCommand::new,
+                PingsCommand::new,
                 EmojiCommand::new
         );
     }
