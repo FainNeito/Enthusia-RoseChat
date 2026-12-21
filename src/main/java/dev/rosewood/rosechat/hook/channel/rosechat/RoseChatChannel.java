@@ -414,7 +414,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         Bukkit.getScheduler().runTask(RoseChat.getInstance(), () -> {
             if (target.isOnline() && receiver.asPlayer() == target && acceptsMention(sender, receiver)
                     && MENTIONS.claim(target.getUniqueId(), System.nanoTime() / 1_000_000L))
-                target.playSound(target.getLocation(), "minecraft:block.note_block.pling", 0.22f, 1.0f);
+                target.playSound(target.getLocation(), "minecraft:entity.chicken.egg", 0.22f, 1.5f);
         });
         return true;
     }
