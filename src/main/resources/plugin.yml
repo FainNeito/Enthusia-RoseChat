@@ -219,6 +219,9 @@ permissions:
   rosechat.togglemessage.bypass:
     description: Allows bypassing a canToggle message.
     default: op
+  rosechat.pings:
+    description: Toggle player mention sounds.
+    default: true
   rosechat.joinmsg:
     description: Allows toggling whether you see join and quit messages.
     default: true

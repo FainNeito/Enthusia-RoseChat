@@ -7,6 +7,7 @@ import dev.rosewood.rosechat.api.staff.ChannelClassification;
 import dev.rosewood.rosechat.api.event.message.MessageReceivedEvent;
 import dev.rosewood.rosechat.api.event.message.PostParseMessageEvent;
 import dev.rosewood.rosechat.api.event.message.PreParseMessageEvent;
+import dev.rosewood.rosechat.chat.PlayerMentions;
 import dev.rosewood.rosechat.chat.channel.Channel;
 import dev.rosewood.rosechat.chat.channel.ChannelMessageOptions;
 import dev.rosewood.rosechat.config.Settings;
@@ -22,6 +23,7 @@ import dev.rosewood.rosechat.message.tokenizer.composer.ChatComposer;
 import dev.rosewood.rosechat.message.MessageRules;
 import dev.rosewood.rosechat.message.contents.MessageContents;
 import dev.rosewood.rosechat.message.RoseMessage;
+import dev.rosewood.rosegarden.utils.NMSUtil;
 import dev.rosewood.rosegarden.utils.StringPlaceholders;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -38,6 +40,8 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 
 public class RoseChatChannel extends ConditionalChannel implements Spyable {
+
+    private static final PlayerMentions MENTIONS = new PlayerMentions();
 
     // Channel Settings
     protected int radius;
@@ -270,12 +274,13 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
     // Send To Functions
 
     private void sendToPlayer(RoseMessage message, RosePlayer receiver, MessageDirection direction,
-                              String format, String discordId) {
-        this.sendToPlayer(message, receiver, direction, format, discordId, null);
+                              String format, ChannelMessageOptions options) {
+        this.sendToPlayer(message, receiver, direction, format, options.discordId(), null, false, options.playerChatOrigin());
     }
 
     private void sendToPlayer(RoseMessage message, RosePlayer receiver, MessageDirection direction,
-                              String format, String discordId, PendingPrivateChat pendingPrivateChat) {
+                              String format, String discordId, PendingPrivateChat pendingPrivateChat,
+                              boolean spy, boolean playerChatOrigin) {
         // Don't send the message if the receiver can't receive it.
         if (!this.canPlayerReceiveMessage(message.getSender(), receiver))
             return;
@@ -289,6 +294,8 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         RoseChat.MESSAGE_THREAD_POOL.execute(() -> {
             Consumer<String> acceptedPrivateChat = this.preparePrivateChat(pendingPrivateChat);
             MessageOutputs outputs;
+            boolean mentionChannel = PlayerMentions.allowed(this.getId(),
+                    playerChatOrigin && direction == MessageDirection.PLAYER_TO_SERVER && discordId == null, spy);
 
             // If the message is a JSON message, parse it before sending.
             if (direction == MessageDirection.SERVER_TO_SERVER_RAW) {
@@ -331,7 +338,11 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
 
                 outputs = postParseEvent.getContents().outputs();
 
-                receiver.send(postParseEvent.getContents());
+                boolean mention = mentionChannel && message.getSender().isPlayer() && receiver.isPlayer()
+                        && !receiver.getUUID().equals(message.getSender().getUUID())
+                        && PlayerMentions.matches(message.getPlayerInput(), receiver.getRealName());
+                if (!mention || !deliverMention(message.getSender(), receiver, postParseEvent.getContents()))
+                    receiver.send(postParseEvent.getContents());
 
                 if (acceptedPrivateChat != null && pendingPrivateChat != null && beforePostParse != null
                         && pendingPrivateChat.message().text().equals(message.getPlayerInput())
@@ -366,7 +377,8 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
             if (!receiver.isPlayer())
                 return;
 
-            if (!outputs.getTaggedPlayers().contains(receiver.getUUID()))
+            // A native @tag may also have matched. Never play both cues.
+            if (mentionChannel || spy || !outputs.getTaggedPlayers().contains(receiver.getUUID()))
                 return;
 
             if ((receiver.getPlayerData() != null && !receiver.getPlayerData().hasTagSounds()) || outputs.getSound() == null)
@@ -375,6 +387,36 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
             Player player = receiver.asPlayer();
             player.playSound(player.getLocation(), outputs.getSound(), 1.0f, 1.0f);
         });
+    }
+
+    private boolean acceptsMention(RosePlayer sender, RosePlayer receiver) {
+        var data = receiver.getPlayerData();
+        Player from = sender.asPlayer();
+        Player to = receiver.asPlayer();
+        return data != null && data.hasTagSounds() && !data.isChannelHidden(this.getId())
+                && !data.getIgnoringPlayers().contains(sender.getUUID())
+                && from != null && to != null && from.canSee(to) && to.canSee(from)
+                && !MessageUtils.isPlayerVanished(to) && !MessageUtils.isPlayerVanished(from);
+    }
+
+    private boolean deliverMention(RosePlayer sender, RosePlayer receiver, MessageContents contents) {
+        if (!NMSUtil.isPaper() || !acceptsMention(sender, receiver))
+            return false;
+
+        var rendered = contents.build(ChatComposer.adventure().decorated());
+        var highlighted = PlayerMentions.highlight(rendered, receiver.getRealName());
+        Player target = receiver.asPlayer();
+        // A native @tag may be rendered as the recipient's nickname.
+        if (target == null || (rendered == highlighted && !contents.outputs().getTaggedPlayers().contains(receiver.getUUID())))
+            return false;
+
+        target.sendMessage(highlighted);
+        Bukkit.getScheduler().runTask(RoseChat.getInstance(), () -> {
+            if (target.isOnline() && receiver.asPlayer() == target && acceptsMention(sender, receiver)
+                    && MENTIONS.claim(target.getUniqueId(), System.nanoTime() / 1_000_000L))
+                target.playSound(target.getLocation(), "minecraft:block.note_block.pling", 0.55f, 1.25f);
+        });
+        return true;
     }
 
     private void publishToOutboundBridge(
@@ -610,7 +652,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
         Bukkit.getPluginManager().callEvent(new MessageReceivedEvent(message, components, console));
     }
 
-    private void sendToVisibleAnywhere(RoseMessage message, MessageDirection direction, String format, String discordId) {
+    private void sendToVisibleAnywhere(RoseMessage message, MessageDirection direction, String format, ChannelMessageOptions options) {
         RosePlayer sender = message.getSender();
 
         // If this channel is visible anywhere and has a radius,
@@ -629,7 +671,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
 
                 // Send the message if the player is in distance.
                 if (player.getLocation().distance(location) <= this.radius)
-                    this.sendToPlayer(message, new RosePlayer(player), direction, format, discordId);
+                    this.sendToPlayer(message, new RosePlayer(player), direction, format, options);
             }
 
             // Allow spies who are not in the same world to see the message.
@@ -647,13 +689,13 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
             if (sender.isPlayer() && sender.getUUID().equals(player.getUniqueId()))
                 continue;
 
-            this.sendToPlayer(message, new RosePlayer(player), direction, format, discordId);
+            this.sendToPlayer(message, new RosePlayer(player), direction, format, options);
         }
 
         this.sendToSpies(null, message, direction);
     }
 
-    private void sendToChannelMembers(RoseMessage message, MessageDirection direction, String format, String discordId) {
+    private void sendToChannelMembers(RoseMessage message, MessageDirection direction, String format, ChannelMessageOptions options) {
         RosePlayer sender = message.getSender();
 
         // Send the message to all the channel members in the radius.
@@ -670,7 +712,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
                     continue;
 
                 if (player.getLocation().distance(location) <= this.radius)
-                    this.sendToPlayer(message, new RosePlayer(player), direction, format, discordId);
+                    this.sendToPlayer(message, new RosePlayer(player), direction, format, options);
             }
 
             // Allow spies who are not in the same world to see the message.
@@ -689,7 +731,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
                 if (!this.worlds.contains(player.getWorld().getName()))
                     continue;
 
-                this.sendToPlayer(message, new RosePlayer(player), direction, format, discordId);
+                this.sendToPlayer(message, new RosePlayer(player), direction, format, options);
             }
 
             Predicate<Player> condition = player -> !this.members.contains(player.getUniqueId())
@@ -702,7 +744,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
                 if (sender.isPlayer() && sender.getUUID().equals(player.getUniqueId()))
                     continue;
 
-                this.sendToPlayer(message, new RosePlayer(player), direction, format, discordId);
+                this.sendToPlayer(message, new RosePlayer(player), direction, format, options);
             }
 
             Predicate<Player> condition = player -> !this.members.contains(player.getUniqueId());
@@ -728,7 +770,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
             if (message.getSender().getUUID() != null && message.getSender().getUUID().equals(spy.getUniqueId()))
                 continue;
 
-            this.sendToPlayer(message, new RosePlayer(spy), direction, Settings.CHANNEL_SPY_FORMAT.get(), null);
+            this.sendToPlayer(message, new RosePlayer(spy), direction, Settings.CHANNEL_SPY_FORMAT.get(), null, null, true, false);
         }
     }
 
@@ -759,7 +801,7 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
 
         // Send the message to the person who sent it.
         this.sendToPlayer(message, message.getSender(), direction, format, options.discordId(),
-                this.pendingPrivateChat(options, message, direction));
+                this.pendingPrivateChat(options, message, direction), false, options.playerChatOrigin());
 
         // Disable spam filter for further messages.
         rules.ignoreMessageLogging();
@@ -772,9 +814,9 @@ public class RoseChatChannel extends ConditionalChannel implements Spyable {
 
         // Send to all visible anywhere recipients.
         if (this.visibleAnywhere) {
-           this.sendToVisibleAnywhere(message, direction, format, options.discordId());
+           this.sendToVisibleAnywhere(message, direction, format, options);
         } else {
-            this.sendToChannelMembers(message, direction, format, options.discordId());
+            this.sendToChannelMembers(message, direction, format, options);
         }
     }
 
