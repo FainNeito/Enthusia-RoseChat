@@ -13,6 +13,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PresencePreferenceTest {
 
     @Test
+    void quietPresenceIsIndependentAndNeverStoresAnOwner() {
+        Map<NamespacedKey, Object> data = new HashMap<>();
+        PersistentDataContainer subject = container(data);
+        assertFalse(PresencePreference.isQuiet(subject));
+        assertTrue(PresencePreference.toggleQuiet(subject));
+        assertTrue(PresencePreference.isQuiet(container(data)));
+        assertFalse(PresencePreference.isHidden(subject));
+        assertTrue(data.size() == 1 && data.containsValue((byte) 1));
+        assertFalse(PresencePreference.isQuiet(container(new HashMap<>())));
+        assertFalse(PresencePreference.toggleQuiet(subject));
+        assertTrue(data.isEmpty());
+    }
+
+    @Test
     void defaultsToVisibleAndPersistsOnlyTheRecipientOptOut() {
         Map<NamespacedKey, Object> savedData = new HashMap<>();
         PersistentDataContainer viewer = container(savedData);
