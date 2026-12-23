@@ -9,6 +9,22 @@ public final class PresencePreference {
 
     private static final NamespacedKey HIDDEN = new NamespacedKey("rosechat", "hide_join_messages");
 
+    // Independent per-player preference. No owner, account linkage or public status.
+    private static final NamespacedKey QUIET = new NamespacedKey("rosechat", "quiet_presence");
+
+    public static boolean isQuiet(PersistentDataContainer data) {
+        return data.has(QUIET);
+    }
+
+    public static boolean toggleQuiet(PersistentDataContainer data) {
+        if (isQuiet(data)) {
+            data.remove(QUIET);
+            return false;
+        }
+        data.set(QUIET, PersistentDataType.BYTE, (byte) 1);
+        return true;
+    }
+
     private PresencePreference() {
     }
 

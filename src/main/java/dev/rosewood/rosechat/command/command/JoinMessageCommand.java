@@ -21,8 +21,27 @@ public final class JoinMessageCommand extends RoseChatCommand {
                 .descriptionKey("command-joinmsg-description")
                 .permission("rosechat.joinmsg")
                 .playerOnly(true)
-                .arguments(ArgumentsDefinition.builder().requiredSub("action", new Toggle(this.rosePlugin)))
+                .arguments(ArgumentsDefinition.builder().requiredSub("action", new Toggle(this.rosePlugin), new Quiet(this.rosePlugin)))
                 .build();
+    }
+
+    public static final class Quiet extends RoseChatCommand {
+
+        public Quiet(RosePlugin rosePlugin) {
+            super(rosePlugin);
+        }
+
+        @Override
+        protected CommandInfo createCommandInfo() {
+            return CommandInfo.builder("quiet").playerOnly(true).build();
+        }
+
+        @RoseExecutable
+        public void execute(CommandContext context) {
+            RosePlayer player = new RosePlayer(context.getSender());
+            boolean quiet = PresencePreference.toggleQuiet(player.asPlayer().getPersistentDataContainer());
+            player.sendLocaleMessage(quiet ? "command-joinmsg-quiet" : "command-joinmsg-announced");
+        }
     }
 
     public static final class Toggle extends RoseChatCommand {
